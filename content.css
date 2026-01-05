@@ -4,6 +4,7 @@
   border: 1px solid #cdd7d1;
   border-radius: 8px;
   background: #f4fbf7;
+  color: #1d1b16;
   font-family: "Trebuchet MS", "Segoe UI", sans-serif;
   font-size: 12px;
 }
@@ -33,6 +34,7 @@
   margin-top: 8px;
   white-space: pre-wrap;
   background: #ffffff;
+  color: #1d1b16;
   border: 1px solid #cdd7d1;
   padding: 8px;
   border-radius: 8px;
@@ -58,6 +60,7 @@
   padding: 14px;
   width: 320px;
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.18);
+  color: #1d1b16;
   font-size: 12px;
 }
 
@@ -70,4 +73,10 @@
   border-radius: 8px;
   padding: 6px;
   font-size: 12px;
+  color: #1d1b16;
+  background: #ffffff;
+}
+
+.mani-gpg-modal textarea::placeholder {
+  color: #6d6a63;
 }

@@ -67,30 +67,86 @@ function observeMutations() {
 }
 
 function scanPage() {
-  const candidates = findCandidateElements();
-  candidates.forEach((element) => {
-    if (element.dataset.maniGpgScanned) {
-      return;
-    }
-    const text = element.textContent || "";
-    if (!text.includes("-----BEGIN PGP")) {
-      return;
-    }
-    const messageBlocks = text.match(MESSAGE_REGEX) || [];
-    const publicKeyBlocks = text.match(PUBLIC_KEY_REGEX) || [];
-    if (!messageBlocks.length && !publicKeyBlocks.length) {
-      return;
-    }
-    element.dataset.maniGpgScanned = "true";
-    messageBlocks.forEach((block) => injectMessageTools(element, block));
-    publicKeyBlocks.forEach((block) => injectPublicKeyTools(element, block));
-  });
+  const text = document.body.innerText || "";
+  const messageBlocks = text.match(MESSAGE_REGEX) || [];
+  const publicKeyBlocks = text.match(PUBLIC_KEY_REGEX) || [];
+  messageBlocks.forEach((block) => injectBlock(block, "message"));
+  publicKeyBlocks.forEach((block) => injectBlock(block, "publicKey"));
 }
 
 function findCandidateElements() {
   return Array.from(
-    document.querySelectorAll("pre, code, blockquote, p, div")
+    document.querySelectorAll("pre, code, blockquote, p, div, article, section")
   );
+}
+
+function injectBlock(block, type) {
+  const anchor = findAnchorForBlock(block);
+  if (!anchor) {
+    return;
+  }
+  const blockId = hashBlock(block);
+  if (anchorHasBlock(anchor, blockId)) {
+    return;
+  }
+  markAnchorBlock(anchor, blockId);
+  if (type === "message") {
+    injectMessageTools(anchor, normalizeArmored(block));
+    return;
+  }
+  injectPublicKeyTools(anchor, normalizeArmored(block));
+}
+
+function findAnchorForBlock(block) {
+  const candidates = findCandidateElements();
+  let best = null;
+  let bestLength = Infinity;
+  for (const element of candidates) {
+    const quickText = element.textContent || "";
+    if (!quickText.includes("PGP")) {
+      continue;
+    }
+    const text = element.innerText || element.textContent || "";
+    if (!text.includes(block)) {
+      continue;
+    }
+    const length = text.length;
+    if (length < bestLength) {
+      best = element;
+      bestLength = length;
+    }
+  }
+  return best;
+}
+
+function anchorHasBlock(anchor, blockId) {
+  const raw = anchor.dataset.maniGpgBlocks;
+  if (!raw) {
+    return false;
+  }
+  return raw.split(",").includes(blockId);
+}
+
+function markAnchorBlock(anchor, blockId) {
+  const raw = anchor.dataset.maniGpgBlocks;
+  const ids = raw ? raw.split(",") : [];
+  if (!ids.includes(blockId)) {
+    ids.push(blockId);
+    anchor.dataset.maniGpgBlocks = ids.join(",");
+  }
+}
+
+function hashBlock(text) {
+  let hash = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    hash = (hash << 5) - hash + text.charCodeAt(i);
+    hash |= 0;
+  }
+  return `b${Math.abs(hash)}`;
+}
+
+function normalizeArmored(text) {
+  return text.replace(/\r/g, "").trim();
 }
 
 function injectMessageTools(anchor, armored) {
