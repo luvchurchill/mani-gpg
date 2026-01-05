@@ -17,6 +17,7 @@ const DEFAULT_PREFS = {
 const state = {
   privateKeyArmored: "",
   privateKeyFingerprint: "",
+  publicKeyArmored: "",
   contacts: [],
   prefs: { ...DEFAULT_PREFS },
   cachedPassphrase: null
@@ -73,6 +74,13 @@ function cacheUi() {
   ui.privateKeyInput = document.getElementById("private-key-input");
   ui.privateKeyBtn = document.getElementById("import-private-btn");
   ui.privateKeyFile = document.getElementById("import-private-file");
+  ui.exportPrivateBtn = document.getElementById("export-private-btn");
+  ui.publicKeyOutput = document.getElementById("public-key-output");
+  ui.copyPublicKey = document.getElementById("copy-public-key");
+  ui.genName = document.getElementById("gen-name");
+  ui.genEmail = document.getElementById("gen-email");
+  ui.genPassphrase = document.getElementById("gen-passphrase");
+  ui.generateKeypair = document.getElementById("generate-keypair");
 
   ui.contactName = document.getElementById("contact-name");
   ui.contactKeyInput = document.getElementById("contact-key-input");
@@ -104,6 +112,9 @@ function bindUi() {
   );
   ui.privateKeyBtn.addEventListener("click", onImportPrivateKey);
   ui.privateKeyFile.addEventListener("change", onImportPrivateFile);
+  ui.exportPrivateBtn.addEventListener("click", onExportPrivateKey);
+  ui.copyPublicKey.addEventListener("click", onCopyPublicKey);
+  ui.generateKeypair.addEventListener("click", onGenerateKeypair);
   ui.contactBtn.addEventListener("click", onImportContact);
   ui.contactFile.addEventListener("change", onImportContactFile);
   ui.scanPageKeys.addEventListener("click", onScanPageKeys);
@@ -155,6 +166,7 @@ function renderAll() {
   renderRecipients();
   renderContacts();
   renderPrivateKeyStatus();
+  refreshPublicKeyDisplay();
 }
 
 function renderRecipients() {
@@ -362,8 +374,10 @@ async function onImportPrivateKey() {
     });
     state.privateKeyArmored = armored;
     state.privateKeyFingerprint = fingerprint;
+    state.publicKeyArmored = "";
     ui.privateKeyInput.value = "";
     renderPrivateKeyStatus();
+    await refreshPublicKeyDisplay();
     setStatus(ui.contactsStatus, "Private key imported.", "success");
   } catch (err) {
     setStatus(ui.contactsStatus, normalizeError(err), "error");
@@ -388,6 +402,14 @@ async function onImportContact() {
   const armored = ui.contactKeyInput.value.trim();
   if (!armored) {
     setStatus(ui.contactsStatus, "Paste a public key to import.", "error");
+    return;
+  }
+  if (looksLikePrivateKey(armored)) {
+    setStatus(
+      ui.contactsStatus,
+      "Warning: that looks like a PRIVATE key. Do not share it. Use the Private Key section above.",
+      "error"
+    );
     return;
   }
   try {
@@ -415,6 +437,144 @@ async function onImportContact() {
     setStatus(ui.contactsStatus, "Contact imported.", "success");
   } catch (err) {
     setStatus(ui.contactsStatus, normalizeError(err), "error");
+  }
+}
+
+async function onCopyPublicKey() {
+  setStatus(ui.contactsStatus, "");
+  if (!ensureOpenPgp(ui.contactsStatus)) {
+    return;
+  }
+  if (!state.publicKeyArmored) {
+    await refreshPublicKeyDisplay();
+  }
+  if (!state.publicKeyArmored) {
+    setStatus(
+      ui.contactsStatus,
+      "No public key available. Import or generate a private key first.",
+      "error"
+    );
+    return;
+  }
+  await copyToClipboard(
+    state.publicKeyArmored,
+    ui.contactsStatus,
+    "This is your PUBLIC key. It is safe to share."
+  );
+}
+
+async function onExportPrivateKey() {
+  setStatus(ui.contactsStatus, "");
+  if (!state.privateKeyArmored) {
+    setStatus(ui.contactsStatus, "No private key to copy.", "error");
+    return;
+  }
+  const ok = window.confirm(
+    "Private keys are secret. Never share them. Copy private key to clipboard?"
+  );
+  if (!ok) {
+    return;
+  }
+  await copyToClipboard(
+    state.privateKeyArmored,
+    ui.contactsStatus,
+    "PRIVATE key copied. Do NOT share this with anyone."
+  );
+}
+
+async function onGenerateKeypair() {
+  setStatus(ui.contactsStatus, "");
+  if (!ensureOpenPgp(ui.contactsStatus)) {
+    return;
+  }
+  const name = ui.genName.value.trim();
+  const email = ui.genEmail.value.trim();
+  const passphrase = ui.genPassphrase.value;
+  if (!name && !email) {
+    setStatus(ui.contactsStatus, "Enter a name or email for the key.", "error");
+    return;
+  }
+  if (!passphrase) {
+    const ok = window.confirm(
+      "Generate without a passphrase? Anyone with your private key could decrypt your messages."
+    );
+    if (!ok) {
+      return;
+    }
+  }
+  ui.generateKeypair.disabled = true;
+  ui.generateKeypair.textContent = "Generating...";
+  try {
+    const result = await window.openpgp.generateKey({
+      type: "rsa",
+      rsaBits: 2048,
+      userIDs: [{ name: name || "Manifold User", email }],
+      passphrase: passphrase || undefined,
+      format: "armored"
+    });
+    const privateKey = coerceArmored(
+      result.privateKey || result.privateKeyArmored || result.privateKeyData
+    );
+    const publicKey = coerceArmored(
+      result.publicKey || result.publicKeyArmored || result.publicKeyData
+    );
+    if (!privateKey || !publicKey) {
+      throw new Error("Key generation failed.");
+    }
+    const key = await window.openpgp.readPrivateKey({ armoredKey: privateKey });
+    const fingerprint = key.getFingerprint();
+    await storageSet({
+      [STORAGE_KEYS.PRIVATE_KEY]: privateKey,
+      [STORAGE_KEYS.PRIVATE_FINGERPRINT]: fingerprint
+    });
+    state.privateKeyArmored = privateKey;
+    state.privateKeyFingerprint = fingerprint;
+    state.publicKeyArmored = publicKey;
+    ui.privateKeyInput.value = "";
+    ui.genPassphrase.value = "";
+    renderPrivateKeyStatus();
+    await refreshPublicKeyDisplay(true);
+    setStatus(
+      ui.contactsStatus,
+      "Keypair generated. Public key is safe to share.",
+      "success"
+    );
+  } catch (err) {
+    setStatus(ui.contactsStatus, normalizeError(err), "error");
+  } finally {
+    ui.generateKeypair.disabled = false;
+    ui.generateKeypair.textContent = "Generate Keypair";
+  }
+}
+
+async function refreshPublicKeyDisplay(forceExisting) {
+  if (!ensureOpenPgp(ui.contactsStatus)) {
+    return;
+  }
+  if (!state.privateKeyArmored) {
+    ui.publicKeyOutput.value = "";
+    state.publicKeyArmored = "";
+    return;
+  }
+  if (state.publicKeyArmored && !forceExisting) {
+    ui.publicKeyOutput.value = state.publicKeyArmored;
+    return;
+  }
+  try {
+    const privateKey = await window.openpgp.readPrivateKey({
+      armoredKey: state.privateKeyArmored
+    });
+    const publicKey = privateKey.toPublic ? privateKey.toPublic() : null;
+    let armored = "";
+    if (publicKey && typeof publicKey.armor === "function") {
+      armored = publicKey.armor();
+    } else if (publicKey && window.openpgp.writeKey) {
+      armored = await window.openpgp.writeKey({ key: publicKey });
+    }
+    state.publicKeyArmored = armored || state.publicKeyArmored;
+    ui.publicKeyOutput.value = state.publicKeyArmored || "";
+  } catch (err) {
+    ui.publicKeyOutput.value = "";
   }
 }
 
@@ -686,6 +846,14 @@ function normalizeError(err) {
   return message;
 }
 
+function looksLikePrivateKey(text) {
+  const upper = text.toUpperCase();
+  return (
+    upper.includes("BEGIN PGP PRIVATE KEY BLOCK") ||
+    upper.includes("BEGIN PGP SECRET KEY BLOCK")
+  );
+}
+
 function setStatus(element, text, type) {
   if (!element) {
     return;
@@ -697,14 +865,14 @@ function setStatus(element, text, type) {
   }
 }
 
-async function copyToClipboard(text, statusEl) {
+async function copyToClipboard(text, statusEl, customMessage) {
   if (!text) {
     setStatus(statusEl, "Nothing to copy.", "error");
     return;
   }
   try {
     await navigator.clipboard.writeText(text);
-    setStatus(statusEl, "Copied to clipboard.", "success");
+    setStatus(statusEl, customMessage || "Copied to clipboard.", "success");
   } catch (err) {
     setStatus(statusEl, "Clipboard copy failed.", "error");
   }

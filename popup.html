@@ -86,13 +86,41 @@
         <div class="card">
           <div class="card-title">Private Key</div>
           <div id="private-key-status" class="muted">No private key imported.</div>
+          <div class="warning-text">
+            Private keys are secret. Never share them publicly.
+          </div>
           <textarea id="private-key-input" rows="5" placeholder="Paste armored private key..."></textarea>
           <div class="actions">
             <button id="import-private-btn" class="primary">Import Private Key</button>
+            <button id="export-private-btn" class="danger">Copy Private Key</button>
             <label class="file-btn">
               Upload .asc
               <input id="import-private-file" type="file" accept=".asc,.pgp,.txt" />
             </label>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Your Public Key (Shareable)</div>
+          <div class="muted">
+            This is the public key. It is safe to share in a post or bio.
+          </div>
+          <textarea id="public-key-output" rows="5" readonly placeholder="Import or generate a private key to display your public key."></textarea>
+          <div class="actions">
+            <button id="copy-public-key" class="primary">Copy Public Key</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Generate Keypair</div>
+          <input id="gen-name" type="text" placeholder="Name (shown on key)" />
+          <input id="gen-email" type="text" placeholder="Email (optional)" />
+          <input id="gen-passphrase" type="password" placeholder="Passphrase (recommended)" />
+          <div class="actions">
+            <button id="generate-keypair" class="primary">Generate Keypair</button>
+          </div>
+          <div class="muted">
+            Keys are generated locally in your browser. Keep the private key secret.
           </div>
         </div>
 

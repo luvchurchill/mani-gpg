@@ -174,7 +174,8 @@ label {
 }
 
 textarea,
-input[type="text"] {
+input[type="text"],
+input[type="password"] {
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 8px 10px;
@@ -219,6 +220,12 @@ button.ghost {
   color: var(--ink);
 }
 
+button.danger {
+  background: #f8e0d7;
+  color: var(--danger);
+  border: 1px solid #e7b3a6;
+}
+
 .card {
   background: var(--bg-card);
   border-radius: 14px;
@@ -232,6 +239,12 @@ button.ghost {
   font-weight: 700;
   margin-bottom: 8px;
   font-size: 13px;
+}
+
+.warning-text {
+  font-size: 12px;
+  color: var(--danger);
+  margin-bottom: 8px;
 }
 
 .muted {
