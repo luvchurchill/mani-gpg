@@ -494,7 +494,14 @@ async function onGenerateKeypair() {
     setStatus(ui.contactsStatus, "Enter a name or email for the key.", "error");
     return;
   }
-  if (!passphrase) {
+  if (passphrase) {
+    const ok = window.confirm(
+      "If this key has a passphrase, you will need to enter it every time you decrypt a message (unless you choose to remember it while the popup stays open). It is somewhat more secure. Continue?"
+    );
+    if (!ok) {
+      return;
+    }
+  } else {
     const ok = window.confirm(
       "Generate without a passphrase? Anyone with your private key could decrypt your messages."
     );
