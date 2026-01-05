@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Manifold PGP DM Helper</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">PGP</div>
+        <div class="brand-text">
+          <div class="brand-title">Manifold PGP</div>
+          <div class="brand-subtitle">DM Helper</div>
+        </div>
+      </div>
+      <div id="domain-status" class="status-pill">Checking domain...</div>
+    </header>
+
+    <main id="app">
+      <div id="disabled-overlay" class="disabled-overlay hidden">
+        <div class="disabled-card">
+          <div class="disabled-title">Disabled outside manifold.markets</div>
+          <div class="disabled-text">
+            Open a Manifold tab to use this extension. All actions are locked
+            to the Manifold domain.
+          </div>
+        </div>
+      </div>
+
+      <nav class="tabs">
+        <button class="tab-button active" data-tab="encrypt">Encrypt</button>
+        <button class="tab-button" data-tab="decrypt">Decrypt</button>
+        <button class="tab-button" data-tab="contacts">Contacts/Keys</button>
+        <button class="tab-button" data-tab="settings">Settings</button>
+      </nav>
+
+      <section id="tab-encrypt" class="tab-panel active">
+        <div class="field">
+          <label>Recipients</label>
+          <div id="recipient-list" class="contact-list muted">No contacts yet.</div>
+        </div>
+        <div class="field">
+          <label for="encrypt-input">Plaintext</label>
+          <textarea id="encrypt-input" rows="6" placeholder="Write your message..."></textarea>
+        </div>
+        <div class="field inline">
+          <label class="checkbox">
+            <input type="checkbox" id="sign-message" />
+            Sign with my private key
+          </label>
+        </div>
+        <div class="actions">
+          <button id="encrypt-btn" class="primary">Encrypt</button>
+        </div>
+        <div class="field">
+          <label for="encrypt-output">Ciphertext</label>
+          <textarea id="encrypt-output" rows="6" readonly></textarea>
+          <div class="actions">
+            <button id="copy-encrypt" class="ghost">Copy</button>
+          </div>
+        </div>
+        <div id="encrypt-status" class="status"></div>
+      </section>
+
+      <section id="tab-decrypt" class="tab-panel">
+        <div class="field">
+          <label for="decrypt-input">Ciphertext</label>
+          <textarea id="decrypt-input" rows="6" placeholder="Paste PGP message..."></textarea>
+        </div>
+        <div class="actions">
+          <button id="decrypt-btn" class="primary">Decrypt</button>
+        </div>
+        <div class="field">
+          <label for="decrypt-output">Plaintext</label>
+          <textarea id="decrypt-output" rows="6" readonly></textarea>
+          <div class="actions">
+            <button id="copy-decrypt" class="ghost">Copy</button>
+          </div>
+        </div>
+        <div id="decrypt-status" class="status"></div>
+      </section>
+
+      <section id="tab-contacts" class="tab-panel">
+        <div class="card">
+          <div class="card-title">Private Key</div>
+          <div id="private-key-status" class="muted">No private key imported.</div>
+          <textarea id="private-key-input" rows="5" placeholder="Paste armored private key..."></textarea>
+          <div class="actions">
+            <button id="import-private-btn" class="primary">Import Private Key</button>
+            <label class="file-btn">
+              Upload .asc
+              <input id="import-private-file" type="file" accept=".asc,.pgp,.txt" />
+            </label>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Add Contact</div>
+          <input id="contact-name" type="text" placeholder="Contact name" />
+          <textarea id="contact-key-input" rows="5" placeholder="Paste armored public key..."></textarea>
+          <div class="actions">
+            <button id="import-contact-btn" class="primary">Import Contact</button>
+            <label class="file-btn">
+              Upload .asc
+              <input id="import-contact-file" type="file" accept=".asc,.pgp,.txt" />
+            </label>
+          </div>
+          <div class="actions">
+            <button id="scan-page-keys" class="ghost">Import key from this page</button>
+          </div>
+          <div id="page-keys-results" class="page-keys muted"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Contacts</div>
+          <div id="contacts-list" class="contact-list muted">No contacts yet.</div>
+          <div class="actions">
+            <button id="export-contacts" class="ghost">Export contacts JSON</button>
+          </div>
+        </div>
+        <div id="contacts-status" class="status"></div>
+      </section>
+
+      <section id="tab-settings" class="tab-panel">
+        <div class="card">
+          <div class="card-title">Passphrase Handling</div>
+          <label class="checkbox">
+            <input type="checkbox" id="remember-passphrase" />
+            Remember passphrase while popup stays open
+          </label>
+          <div class="actions">
+            <button id="clear-passphrase" class="ghost">Clear cached passphrase</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">Disclosure</div>
+          <p class="muted">
+            This tool is convenience encryption for Manifold. Browser extensions
+            are not hardened secure enclaves. Use a dedicated PGP key and avoid
+            persisting your passphrase when possible.
+          </p>
+        </div>
+        <div id="settings-status" class="status"></div>
+      </section>
+    </main>
+
+    <script src="lib/openpgp.min.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>

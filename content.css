@@ -1,0 +1,73 @@
+.mani-gpg-panel {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid #cdd7d1;
+  border-radius: 8px;
+  background: #f4fbf7;
+  font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+  font-size: 12px;
+}
+
+.mani-gpg-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.mani-gpg-btn {
+  border: 1px solid #9db9ad;
+  background: #e2f1ea;
+  color: #234d45;
+  padding: 4px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.mani-gpg-error {
+  color: #b5452c;
+  margin-top: 6px;
+}
+
+.mani-gpg-output {
+  margin-top: 8px;
+  white-space: pre-wrap;
+  background: #ffffff;
+  border: 1px solid #cdd7d1;
+  padding: 8px;
+  border-radius: 8px;
+}
+
+.mani-gpg-composer {
+  margin-top: 6px;
+}
+
+.mani-gpg-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(14, 10, 4, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 99999;
+}
+
+.mani-gpg-modal {
+  background: #ffffff;
+  border-radius: 12px;
+  padding: 14px;
+  width: 320px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.18);
+  font-size: 12px;
+}
+
+.mani-gpg-modal textarea,
+.mani-gpg-modal select {
+  width: 100%;
+  margin-top: 6px;
+  margin-bottom: 8px;
+  border: 1px solid #cdd7d1;
+  border-radius: 8px;
+  padding: 6px;
+  font-size: 12px;
+}

@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Manifold PGP DM Helper",
+  "version": "0.1.0",
+  "description": "Copy/paste PGP-style messaging for Manifold Markets (domain-restricted).",
+  "action": {
+    "default_title": "Manifold PGP DM Helper",
+    "default_popup": "popup.html"
+  },
+  "permissions": ["storage", "activeTab", "clipboardWrite"],
+  "host_permissions": ["https://manifold.markets/*", "https://www.manifold.markets/*"],
+  "content_scripts": [
+    {
+      "matches": ["https://manifold.markets/*", "https://www.manifold.markets/*"],
+      "js": ["lib/openpgp.min.js", "content.js"],
+      "css": ["content.css"]
+    }
+  ]
+}
