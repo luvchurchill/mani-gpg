@@ -361,6 +361,17 @@ async function openComposerModal(targetInput) {
   actions.appendChild(insertBtn);
   actions.appendChild(cancelBtn);
 
+  const output = document.createElement("textarea");
+  output.rows = 5;
+  output.readOnly = true;
+  output.placeholder = "Ciphertext will appear here if insert fails.";
+  output.style.display = "none";
+
+  const copyBtn = document.createElement("button");
+  copyBtn.className = "mani-gpg-btn";
+  copyBtn.textContent = "Copy ciphertext";
+  copyBtn.style.display = "none";
+
   const error = document.createElement("div");
   error.className = "mani-gpg-error";
 
@@ -383,12 +394,30 @@ async function openComposerModal(targetInput) {
       const message = await window.openpgp.createMessage({ text: plaintext });
       const encrypted = await window.openpgp.encrypt({
         message,
-        encryptionKeys: key
+        encryptionKeys: key,
+        format: "armored"
       });
-      insertCiphertext(targetInput, encrypted);
-      overlay.remove();
+      const armored = coerceArmored(encrypted);
+      const inserted = insertCiphertext(targetInput, armored);
+      if (inserted) {
+        overlay.remove();
+        return;
+      }
+      output.value = armored;
+      output.style.display = "block";
+      copyBtn.style.display = "inline-flex";
+      error.textContent = "Unable to insert. Copy ciphertext manually.";
     } catch (err) {
       error.textContent = normalizeError(err);
+    }
+  });
+
+  copyBtn.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(output.value);
+      error.textContent = "Copied to clipboard.";
+    } catch (err) {
+      error.textContent = "Clipboard copy failed.";
     }
   });
 
@@ -396,7 +425,9 @@ async function openComposerModal(targetInput) {
 
   modal.appendChild(select);
   modal.appendChild(textarea);
+  modal.appendChild(output);
   modal.appendChild(actions);
+  modal.appendChild(copyBtn);
   modal.appendChild(error);
   overlay.appendChild(modal);
   document.body.appendChild(overlay);
@@ -404,20 +435,40 @@ async function openComposerModal(targetInput) {
 
 function insertCiphertext(target, ciphertext) {
   if (!target) {
-    return;
+    return false;
   }
+  const normalized = normalizeArmored(ciphertext);
   if ("value" in target) {
     const current = target.value || "";
-    target.value = current ? `${current}\n\n${ciphertext}` : ciphertext;
+    target.value = current ? `${current}\n\n${normalized}` : normalized;
     target.dispatchEvent(new Event("input", { bubbles: true }));
-    return;
+    return true;
   }
   if (target.isContentEditable) {
-    target.textContent = target.textContent
-      ? `${target.textContent}\n\n${ciphertext}`
-      : ciphertext;
+    const insertText = wrapInCodeFence(normalized);
+    target.focus();
+    const selection = window.getSelection();
+    if (selection) {
+      const range = document.createRange();
+      range.selectNodeContents(target);
+      range.collapse(false);
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }
+    let inserted = false;
+    if (document.queryCommandSupported?.("insertText")) {
+      inserted = document.execCommand("insertText", false, insertText);
+    }
+    if (!inserted) {
+      const range = document.createRange();
+      range.selectNodeContents(target);
+      range.collapse(false);
+      range.insertNode(document.createTextNode(insertText));
+    }
     target.dispatchEvent(new Event("input", { bubbles: true }));
+    return true;
   }
+  return false;
 }
 
 function formatFingerprint(fingerprint) {
@@ -425,4 +476,18 @@ function formatFingerprint(fingerprint) {
     return "";
   }
   return fingerprint.match(/.{1,4}/g).join(" ");
+}
+
+function coerceArmored(value) {
+  if (typeof value === "string") {
+    return value;
+  }
+  if (value && typeof value.data === "string") {
+    return value.data;
+  }
+  return String(value);
+}
+
+function wrapInCodeFence(text) {
+  return `\n\n\`\`\`\n${text}\n\`\`\`\n`;
 }

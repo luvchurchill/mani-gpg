@@ -7,6 +7,9 @@ const STORAGE_KEYS = {
   PREFS: "prefs"
 };
 
+const MESSAGE_REGEX =
+  /-----BEGIN PGP MESSAGE-----[\s\S]*?-----END PGP MESSAGE-----/;
+
 const DEFAULT_PREFS = {
   rememberPassphrase: false
 };
@@ -300,12 +303,13 @@ async function onEncrypt() {
     if (ui.signMessage.checked) {
       signingKey = await getDecryptedPrivateKey();
     }
-    const encrypted = await window.openpgp.encrypt({
+    const encryptedResult = await window.openpgp.encrypt({
       message,
       encryptionKeys: publicKeys,
-      signingKeys: signingKey
+      signingKeys: signingKey,
+      format: "armored"
     });
-    ui.encryptOutput.value = encrypted;
+    ui.encryptOutput.value = coerceArmored(encryptedResult);
     setStatus(ui.encryptStatus, "Message encrypted.", "success");
   } catch (err) {
     setStatus(ui.encryptStatus, normalizeError(err), "error");
@@ -324,7 +328,10 @@ async function onDecrypt() {
   }
   try {
     const decryptedKey = await getDecryptedPrivateKey();
-    const message = await window.openpgp.readMessage({ armoredMessage: armored });
+    const normalized = extractArmoredMessage(armored);
+    const message = await window.openpgp.readMessage({
+      armoredMessage: normalized
+    });
     const result = await window.openpgp.decrypt({
       message,
       decryptionKeys: decryptedKey
@@ -623,6 +630,28 @@ function formatFingerprint(fingerprint) {
     return "";
   }
   return fingerprint.match(/.{1,4}/g).join(" ");
+}
+
+function extractArmoredMessage(text) {
+  const match = text.match(MESSAGE_REGEX);
+  if (match) {
+    return normalizeArmored(match[0]);
+  }
+  return normalizeArmored(text);
+}
+
+function normalizeArmored(text) {
+  return text.replace(/\r/g, "").trim();
+}
+
+function coerceArmored(value) {
+  if (typeof value === "string") {
+    return value;
+  }
+  if (value && typeof value.data === "string") {
+    return value.data;
+  }
+  return String(value);
 }
 
 function ensureOpenPgp(statusEl) {
