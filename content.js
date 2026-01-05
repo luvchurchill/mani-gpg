@@ -303,6 +303,9 @@ function setupComposerHelpers() {
     document.querySelectorAll("textarea, [contenteditable='true']")
   );
   inputs.forEach((input) => {
+    if (input.closest(".mani-gpg-modal, .mani-gpg-overlay, .mani-gpg-panel")) {
+      return;
+    }
     if (input.dataset.maniGpgComposer) {
       return;
     }
