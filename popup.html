@@ -43,14 +43,6 @@
         <button class="tab-button" data-tab="settings">Settings</button>
       </nav>
 
-      <div class="mode-switch">
-        <div class="mode-label">Mode</div>
-        <div class="mode-buttons" role="group" aria-label="Encryption mode">
-          <button class="mode-btn active" data-mode="pgp">PGP</button>
-          <button class="mode-btn" data-mode="age">age</button>
-        </div>
-      </div>
-
       <section id="tab-encrypt" class="tab-panel active">
         <div class="field">
           <label>Recipients</label>
@@ -61,11 +53,13 @@
           <textarea id="encrypt-input" rows="6" placeholder="Write your message..."></textarea>
         </div>
         <div class="field inline">
-          <label class="checkbox" data-mode="pgp">
+          <label class="checkbox">
             <input type="checkbox" id="sign-message" />
             Sign with my private key
           </label>
-          <div class="muted" data-mode="age">Signing is not supported for age.</div>
+          <div id="sign-note" class="muted hidden">
+            Signing is available for PGP recipients only.
+          </div>
         </div>
         <div class="actions">
           <button id="encrypt-btn" class="primary">Encrypt</button>
@@ -99,7 +93,7 @@
       </section>
 
       <section id="tab-contacts" class="tab-panel">
-        <div class="card" data-mode="pgp">
+        <div class="card">
           <div class="card-title">PGP Private Key</div>
           <div id="private-key-status" class="muted">No private key imported.</div>
           <div class="warning-text">
@@ -116,7 +110,7 @@
           </div>
         </div>
 
-        <div class="card" data-mode="pgp">
+        <div class="card">
           <div class="card-title">Your PGP Public Key (Shareable)</div>
           <div class="muted">
             This is the public key. It is safe to share in a post or bio.
@@ -127,7 +121,7 @@
           </div>
         </div>
 
-        <div class="card" data-mode="pgp">
+        <div class="card">
           <div class="card-title">Generate Keypair</div>
           <input id="gen-name" type="text" placeholder="Name (shown on key)" />
           <input id="gen-email" type="text" placeholder="Email (optional)" />
@@ -140,7 +134,7 @@
           </div>
         </div>
 
-        <div class="card" data-mode="age">
+        <div class="card">
           <div class="card-title">age Secret Key</div>
           <div id="age-private-key-status" class="muted">No age secret key imported.</div>
           <div class="warning-text">
@@ -156,7 +150,7 @@
           </div>
         </div>
 
-        <div class="card" data-mode="age">
+        <div class="card">
           <div class="card-title">Your age Recipient (Shareable)</div>
           <div class="muted">
             Share this recipient string (age1...) so others can encrypt to you.
@@ -170,10 +164,10 @@
         <div class="card">
           <div class="card-title">Add Contact</div>
           <input id="contact-name" type="text" placeholder="Contact name" />
-          <textarea id="contact-key-input" rows="5" placeholder="Paste armored public key..."></textarea>
+          <textarea id="contact-key-input" rows="5" placeholder="Paste public key or age recipient..."></textarea>
           <div class="actions">
-            <button id="import-contact-btn" class="primary">Import Contact</button>
-            <label class="file-btn" data-mode="pgp">
+            <button id="import-contact-btn" class="primary">Import Public Key</button>
+            <label class="file-btn">
               Upload .asc
               <input id="import-contact-file" type="file" accept=".asc,.pgp,.txt" />
             </label>

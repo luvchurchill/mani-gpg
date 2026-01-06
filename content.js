@@ -16,8 +16,7 @@ const STORAGE_KEYS = {
 };
 
 const DEFAULT_PREFS = {
-  inlineInject: true,
-  cryptoMode: "pgp"
+  inlineInject: true
 };
 
 let scanScheduled = false;
@@ -25,19 +24,43 @@ let inlineInjectionEnabled = true;
 let injectionObserver = null;
 const chromeCall = (fn, ...args) =>
   new Promise((resolve, reject) => {
-    fn(...args, (result) => {
-      const err = chrome.runtime.lastError;
-      if (err) {
-        reject(err);
-      } else {
-        resolve(result);
+    if (typeof chrome === "undefined" || !chrome.runtime) {
+      resolve(undefined);
+      return;
+    }
+    const safeReject = (err) => {
+      if (isContextInvalidated(err)) {
+        resolve(undefined);
+        return;
       }
-    });
+      reject(err);
+    };
+    try {
+      fn(...args, (result) => {
+        try {
+          const err = chrome.runtime.lastError;
+          if (err) {
+            safeReject(err);
+            return;
+          }
+          resolve(result);
+        } catch (err) {
+          safeReject(err);
+        }
+      });
+    } catch (err) {
+      safeReject(err);
+    }
   });
 const storageGet = (keys) =>
   chromeCall(chrome.storage.local.get.bind(chrome.storage.local), keys);
 const storageSet = (items) =>
   chromeCall(chrome.storage.local.set.bind(chrome.storage.local), items);
+
+function isContextInvalidated(err) {
+  const message = String(err?.message || err || "");
+  return message.includes("Extension context invalidated");
+}
 
 if (document.readyState === "loading") {
   document.addEventListener("DOMContentLoaded", initialize);
@@ -200,7 +223,55 @@ function hashBlock(text) {
 }
 
 function normalizeArmored(text) {
-  return text.replace(/\r/g, "").trim();
+  if (!text) {
+    return "";
+  }
+  const normalized = String(text)
+    .replace(/\u00a0/g, " ")
+    .replace(/\u200b/g, "")
+    .replace(/\r/g, "");
+  const withoutFences = stripCodeFences(normalized);
+  const lines = withoutFences
+    .split("\n")
+    .map((line) => stripMarkdownPrefixes(line).trim());
+  const cleaned = isLikelyAgePayload(withoutFences)
+    ? lines.filter((line) => line !== "")
+    : lines;
+  return cleaned.join("\n").trim();
+}
+
+function stripCodeFences(text) {
+  return text
+    .split("\n")
+    .filter((line) => !line.trim().startsWith("```"))
+    .join("\n");
+}
+
+function stripMarkdownPrefixes(line) {
+  let current = line;
+  let changed = true;
+  while (changed) {
+    changed = false;
+    const dequoted = current.replace(/^\s*> ?/, "");
+    if (dequoted !== current) {
+      current = dequoted;
+      changed = true;
+    }
+    const delisted = current.replace(/^\s*(?:[-*•]|\d+\.)\s+/, "");
+    if (delisted !== current) {
+      current = delisted;
+      changed = true;
+    }
+  }
+  return current;
+}
+
+function isLikelyAgePayload(text) {
+  return (
+    /BEGIN AGE ENCRYPTED FILE/.test(text) ||
+    /AGE-SECRET-KEY-1/i.test(text) ||
+    /age1[0-9a-z]{10,}/i.test(text)
+  );
 }
 
 function injectMessageTools(anchor, armored, mode) {
@@ -263,8 +334,7 @@ function injectPublicKeyTools(anchor, armored, mode) {
   actions.className = "mani-gpg-actions";
   const importBtn = document.createElement("button");
   importBtn.className = "mani-gpg-btn";
-  importBtn.textContent =
-    mode === "age" ? "Import age recipient" : "Import Public Key";
+  importBtn.textContent = "Import Public Key";
   const error = document.createElement("div");
   error.className = "mani-gpg-error";
   importBtn.addEventListener("click", async () => {
@@ -282,7 +352,7 @@ function injectPublicKeyTools(anchor, armored, mode) {
       if (mode === "age") {
         const recipient = extractAgeRecipient(armored);
         if (!recipient) {
-          error.textContent = "That doesn't look like an age recipient.";
+          error.textContent = "That doesn't look like a supported public key.";
           return;
         }
         if (
@@ -290,7 +360,7 @@ function injectPublicKeyTools(anchor, armored, mode) {
             (item) => item.type === "age" && item.recipient === recipient
           )
         ) {
-          error.textContent = "That recipient is already imported.";
+          error.textContent = "That public key is already imported.";
           return;
         }
         contacts.push({
@@ -309,7 +379,7 @@ function injectPublicKeyTools(anchor, armored, mode) {
       const key = await window.openpgp.readKey({ armoredKey: armored });
       const fingerprint = key.getFingerprint();
       if (contacts.some((item) => item.fingerprint === fingerprint)) {
-        error.textContent = "That key is already imported.";
+        error.textContent = "That public key is already imported.";
         return;
       }
       contacts.push({
@@ -520,26 +590,17 @@ function setupComposerHelpers() {
 }
 
 async function openComposerModal(targetInput) {
-  const data = await storageGet([STORAGE_KEYS.CONTACTS, STORAGE_KEYS.PREFS]);
-  const prefs = { ...DEFAULT_PREFS, ...(data[STORAGE_KEYS.PREFS] || {}) };
-  const mode = prefs.cryptoMode === "age" ? "age" : "pgp";
-  if (mode === "age") {
-    if (!ensureAge()) {
-      return;
-    }
-  } else if (!ensureOpenPgp()) {
-    return;
-  }
+  const data = await storageGet([STORAGE_KEYS.CONTACTS]);
   const normalized = normalizeContacts(data[STORAGE_KEYS.CONTACTS] || []);
   if (normalized.changed) {
     await storageSet({ [STORAGE_KEYS.CONTACTS]: normalized.contacts });
   }
-  const contacts = normalized.contacts.filter((contact) => contact.type === mode);
+  const contacts = normalized.contacts;
   const overlay = document.createElement("div");
   overlay.className = "mani-gpg-overlay";
   const modal = document.createElement("div");
   modal.className = "mani-gpg-modal";
-  modal.innerHTML = `<strong>Encrypt reply (${mode})</strong>`;
+  modal.innerHTML = "<strong>Encrypt reply</strong>";
 
   const select = document.createElement("select");
   if (!contacts.length) {
@@ -552,7 +613,7 @@ async function openComposerModal(targetInput) {
       const option = document.createElement("option");
       option.value = contact.id;
       option.textContent =
-        mode === "age"
+        contact.type === "age"
           ? `${contact.name} (${formatAgeRecipient(contact.recipient)})`
           : `${contact.name} (${formatFingerprint(contact.fingerprint)})`;
       select.appendChild(option);
@@ -599,15 +660,26 @@ async function openComposerModal(targetInput) {
       error.textContent = "Enter text to encrypt.";
       return;
     }
+    let contact = null;
     try {
-      const contact = contacts.find((c) => c.id === select.value);
+      contact = contacts.find((c) => c.id === select.value);
+      if (!contact) {
+        error.textContent = "Select a contact first.";
+        return;
+      }
       let armored;
-      if (mode === "age") {
+      if (contact.type === "age") {
+        if (!ensureAge(error)) {
+          return;
+        }
         const encrypter = new window.age.Encrypter();
         encrypter.addRecipient(contact.recipient);
         const ciphertext = await encrypter.encrypt(plaintext);
         armored = window.age.armor.encode(ciphertext);
       } else {
+        if (!ensureOpenPgp(error)) {
+          return;
+        }
         const key = await window.openpgp.readKey({
           armoredKey: contact.armored
         });
@@ -629,7 +701,10 @@ async function openComposerModal(targetInput) {
       copyBtn.style.display = "inline-flex";
       error.textContent = "Unable to insert. Copy ciphertext manually.";
     } catch (err) {
-      error.textContent = normalizeError(err);
+      error.textContent = normalizeError(
+        err,
+        contact?.type === "age" ? "age" : "pgp"
+      );
     }
   });
 
@@ -658,15 +733,15 @@ function insertCiphertext(target, ciphertext) {
   if (!target) {
     return false;
   }
-  const normalized = normalizeArmored(ciphertext);
+  const normalized = normalizeForInsert(ciphertext);
+  const insertText = wrapInCodeFence(normalized);
   if ("value" in target) {
     const current = target.value || "";
-    target.value = current ? `${current}\n\n${normalized}` : normalized;
+    target.value = current ? `${current}\n\n${insertText}` : insertText;
     target.dispatchEvent(new Event("input", { bubbles: true }));
     return true;
   }
   if (target.isContentEditable) {
-    const insertText = wrapInCodeFence(normalized);
     target.focus();
     const selection = window.getSelection();
     if (selection) {
@@ -721,4 +796,11 @@ function coerceArmored(value) {
 
 function wrapInCodeFence(text) {
   return `\n\n\`\`\`\n${text}\n\`\`\`\n`;
+}
+
+function normalizeForInsert(text) {
+  if (!text) {
+    return "";
+  }
+  return String(text).replace(/\r/g, "");
 }

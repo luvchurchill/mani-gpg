@@ -21,8 +21,7 @@ const AGE_RECIPIENT_REGEX = /age1[0-9a-z]{30,}/;
 
 const DEFAULT_PREFS = {
   rememberPassphrase: false,
-  inlineInject: true,
-  cryptoMode: CRYPTO_MODES.PGP
+  inlineInject: true
 };
 
 const state = {
@@ -39,14 +38,33 @@ const state = {
 const ui = {};
 const chromeCall = (fn, ...args) =>
   new Promise((resolve, reject) => {
-    fn(...args, (result) => {
-      const err = chrome.runtime.lastError;
-      if (err) {
-        reject(err);
-      } else {
-        resolve(result);
+    if (typeof chrome === "undefined" || !chrome.runtime) {
+      resolve(undefined);
+      return;
+    }
+    const safeReject = (err) => {
+      if (isContextInvalidated(err)) {
+        resolve(undefined);
+        return;
       }
-    });
+      reject(err);
+    };
+    try {
+      fn(...args, (result) => {
+        try {
+          const err = chrome.runtime.lastError;
+          if (err) {
+            safeReject(err);
+            return;
+          }
+          resolve(result);
+        } catch (err) {
+          safeReject(err);
+        }
+      });
+    } catch (err) {
+      safeReject(err);
+    }
   });
 const storageGet = (keys) =>
   chromeCall(chrome.storage.local.get.bind(chrome.storage.local), keys);
@@ -56,6 +74,11 @@ const tabsQuery = (queryInfo) =>
   chromeCall(chrome.tabs.query.bind(chrome.tabs), queryInfo);
 const tabsSendMessage = (tabId, message) =>
   chromeCall(chrome.tabs.sendMessage.bind(chrome.tabs), tabId, message);
+
+function isContextInvalidated(err) {
+  const message = String(err?.message || err || "");
+  return message.includes("Extension context invalidated");
+}
 
 document.addEventListener("DOMContentLoaded", () => {
   cacheUi();
@@ -68,7 +91,6 @@ function cacheUi() {
   ui.disabledOverlay = document.getElementById("disabled-overlay");
   ui.tabs = Array.from(document.querySelectorAll(".tab-button"));
   ui.panels = Array.from(document.querySelectorAll(".tab-panel"));
-  ui.modeButtons = Array.from(document.querySelectorAll(".mode-btn"));
 
   ui.recipientList = document.getElementById("recipient-list");
   ui.encryptInput = document.getElementById("encrypt-input");
@@ -77,6 +99,7 @@ function cacheUi() {
   ui.encryptStatus = document.getElementById("encrypt-status");
   ui.encryptCopy = document.getElementById("copy-encrypt");
   ui.signMessage = document.getElementById("sign-message");
+  ui.signNote = document.getElementById("sign-note");
 
   ui.decryptInput = document.getElementById("decrypt-input");
   ui.decryptOutput = document.getElementById("decrypt-output");
@@ -123,10 +146,8 @@ function bindUi() {
   ui.tabs.forEach((tab) =>
     tab.addEventListener("click", () => switchTab(tab.dataset.tab))
   );
-  ui.modeButtons.forEach((button) =>
-    button.addEventListener("click", () => setMode(button.dataset.mode))
-  );
   ui.encryptBtn.addEventListener("click", onEncrypt);
+  ui.recipientList.addEventListener("change", updateSignAvailability);
   ui.decryptBtn.addEventListener("click", onDecrypt);
   ui.encryptCopy.addEventListener("click", () =>
     copyToClipboard(ui.encryptOutput.value, ui.encryptStatus)
@@ -156,7 +177,6 @@ function bindUi() {
 
 async function initialize() {
   await loadState();
-  setMode(state.prefs.cryptoMode, { persist: false });
   renderAll();
   const isActive = await checkActiveDomain();
   setDomainState(isActive);
@@ -209,18 +229,18 @@ function renderAll() {
   renderAgeKeyStatus();
   refreshPublicKeyDisplay();
   refreshAgeRecipientDisplay();
+  updateSignAvailability();
 }
 
 function renderRecipients() {
   ui.recipientList.innerHTML = "";
-  const contacts = getContactsForMode();
-  if (!contacts.length) {
+  if (!state.contacts.length) {
     ui.recipientList.textContent = "No contacts yet.";
     ui.recipientList.classList.add("muted");
     return;
   }
   ui.recipientList.classList.remove("muted");
-  contacts.forEach((contact) => {
+  state.contacts.forEach((contact) => {
     const label = document.createElement("label");
     label.className = "checkbox contact-item";
     const checkbox = document.createElement("input");
@@ -239,18 +259,18 @@ function renderRecipients() {
     label.appendChild(meta);
     ui.recipientList.appendChild(label);
   });
+  updateSignAvailability();
 }
 
 function renderContacts() {
   ui.contactsList.innerHTML = "";
-  const contacts = getContactsForMode();
-  if (!contacts.length) {
+  if (!state.contacts.length) {
     ui.contactsList.textContent = "No contacts yet.";
     ui.contactsList.classList.add("muted");
     return;
   }
   ui.contactsList.classList.remove("muted");
-  contacts.forEach((contact) => {
+  state.contacts.forEach((contact) => {
     const item = document.createElement("div");
     item.className = "contact-item";
     const meta = document.createElement("div");
@@ -353,8 +373,20 @@ async function onEncrypt() {
     setStatus(ui.encryptStatus, "Select at least one contact.", "error");
     return;
   }
+  const mode = recipients[0].type || CRYPTO_MODES.PGP;
+  const mixed = recipients.some(
+    (contact) => (contact.type || CRYPTO_MODES.PGP) !== mode
+  );
+  if (mixed) {
+    setStatus(
+      ui.encryptStatus,
+      "Cannot mix PGP and age recipients in one message.",
+      "error"
+    );
+    return;
+  }
   try {
-    if (isAgeMode()) {
+    if (mode === CRYPTO_MODES.AGE) {
       if (!ensureAge(ui.encryptStatus)) {
         return;
       }
@@ -389,7 +421,7 @@ async function onEncrypt() {
   } catch (err) {
     setStatus(
       ui.encryptStatus,
-      normalizeError(err, isAgeMode() ? CRYPTO_MODES.AGE : CRYPTO_MODES.PGP),
+      normalizeError(err, mode),
       "error"
     );
   }
@@ -397,7 +429,7 @@ async function onEncrypt() {
 
 async function onDecrypt() {
   setStatus(ui.decryptStatus, "");
-  const armored = ui.decryptInput.value.trim();
+  const armored = normalizeArmored(ui.decryptInput.value);
   if (!armored) {
     setStatus(ui.decryptStatus, "Paste ciphertext to decrypt.", "error");
     return;
@@ -446,7 +478,7 @@ async function onImportPrivateKey() {
   if (!ensureOpenPgp(ui.contactsStatus)) {
     return;
   }
-  const armored = ui.privateKeyInput.value.trim();
+  const armored = normalizeArmored(ui.privateKeyInput.value);
   if (!armored) {
     setStatus(ui.contactsStatus, "Paste a private key to import.", "error");
     return;
@@ -482,34 +514,41 @@ async function onImportPrivateFile(event) {
 
 async function onImportContact() {
   setStatus(ui.contactsStatus, "");
-  const armored = ui.contactKeyInput.value.trim();
+  const armored = normalizeArmored(ui.contactKeyInput.value);
   if (!armored) {
     setStatus(
       ui.contactsStatus,
-      isAgeMode()
-        ? "Paste an age recipient (age1...) to import."
-        : "Paste a public key to import.",
+      "Paste a public key or age recipient to import.",
       "error"
     );
     return;
   }
   try {
-    if (isAgeMode()) {
-      const recipient = extractAgeRecipient(armored);
-      if (!recipient) {
-        setStatus(
-          ui.contactsStatus,
-          "Paste a valid age recipient (age1...).",
-          "error"
-        );
-        return;
-      }
+    if (looksLikeAgeSecretKey(armored)) {
+      setStatus(
+        ui.contactsStatus,
+        "Warning: that looks like an AGE secret key. Do not share it. Use the age Secret Key section above.",
+        "error"
+      );
+      return;
+    }
+    if (looksLikePrivateKey(armored)) {
+      setStatus(
+        ui.contactsStatus,
+        "Warning: that looks like a PRIVATE key. Do not share it. Use the Private Key section above.",
+        "error"
+      );
+      return;
+    }
+    const hasPgpArmor = /BEGIN PGP/.test(armored);
+    const recipient = hasPgpArmor ? "" : extractAgeRecipient(armored);
+    if (recipient) {
       if (
         state.contacts.some(
           (c) => c.type === CRYPTO_MODES.AGE && c.recipient === recipient
         )
       ) {
-        setStatus(ui.contactsStatus, "That recipient is already imported.", "error");
+        setStatus(ui.contactsStatus, "That public key is already imported.", "error");
         return;
       }
       const name = ui.contactName.value.trim() || "Unnamed contact";
@@ -530,21 +569,21 @@ async function onImportContact() {
       setStatus(ui.contactsStatus, "Contact imported.", "success");
       return;
     }
-    if (!ensureOpenPgp(ui.contactsStatus)) {
-      return;
-    }
-    if (looksLikePrivateKey(armored)) {
+    if (!hasPgpArmor) {
       setStatus(
         ui.contactsStatus,
-        "Warning: that looks like a PRIVATE key. Do not share it. Use the Private Key section above.",
+        "Paste a valid public key or age recipient.",
         "error"
       );
+      return;
+    }
+    if (!ensureOpenPgp(ui.contactsStatus)) {
       return;
     }
     const key = await window.openpgp.readKey({ armoredKey: armored });
     const fingerprint = key.getFingerprint();
     if (state.contacts.some((c) => c.fingerprint === fingerprint)) {
-      setStatus(ui.contactsStatus, "That key is already imported.", "error");
+      setStatus(ui.contactsStatus, "That public key is already imported.", "error");
       return;
     }
     const name = ui.contactName.value.trim() || "Unnamed contact";
@@ -567,7 +606,7 @@ async function onImportContact() {
   } catch (err) {
     setStatus(
       ui.contactsStatus,
-      normalizeError(err, isAgeMode() ? CRYPTO_MODES.AGE : CRYPTO_MODES.PGP),
+      normalizeError(err),
       "error"
     );
   }
@@ -765,7 +804,7 @@ async function onImportAgePrivateKey() {
   if (!ensureAge(ui.contactsStatus)) {
     return;
   }
-  const secret = ui.agePrivateKeyInput.value.trim();
+  const secret = normalizeArmored(ui.agePrivateKeyInput.value);
   if (!secret) {
     setStatus(ui.contactsStatus, "Paste an age secret key to import.", "error");
     return;
@@ -856,10 +895,7 @@ function renderPageKeyResults(keys) {
     const item = document.createElement("div");
     item.className = "page-key-item";
     const label = document.createElement("div");
-    label.textContent =
-      entry.type === CRYPTO_MODES.AGE
-        ? `age recipient ${index + 1}`
-        : `PGP key ${index + 1}`;
+    label.textContent = `Public key ${index + 1}`;
     const fingerprint = document.createElement("div");
     fingerprint.className = "muted";
     let fingerprintValue = "";
@@ -908,7 +944,7 @@ async function saveContactFromPage(entry, name, fingerprintValue) {
           (c) => c.type === CRYPTO_MODES.AGE && c.recipient === recipient
         )
       ) {
-        setStatus(ui.contactsStatus, "That recipient is already imported.", "error");
+        setStatus(ui.contactsStatus, "That public key is already imported.", "error");
         return;
       }
       const newContact = {
@@ -935,7 +971,7 @@ async function saveContactFromPage(entry, name, fingerprintValue) {
       fingerprint = key.getFingerprint();
     }
     if (state.contacts.some((c) => c.fingerprint === fingerprint)) {
-      setStatus(ui.contactsStatus, "That key is already imported.", "error");
+      setStatus(ui.contactsStatus, "That public key is already imported.", "error");
       return;
     }
     const newContact = {
@@ -1045,7 +1081,7 @@ function getSelectedRecipients() {
       .filter((checkbox) => checkbox.checked)
       .map((checkbox) => checkbox.value)
   );
-  return getContactsForMode().filter((contact) => selected.has(contact.id));
+  return state.contacts.filter((contact) => selected.has(contact.id));
 }
 
 async function getDecryptedPrivateKey() {
@@ -1102,7 +1138,7 @@ function formatAgeRecipient(recipient) {
 
 function formatContactMeta(contact) {
   if (contact.type === CRYPTO_MODES.AGE) {
-    return `age ${formatAgeRecipient(contact.recipient)}`;
+    return formatAgeRecipient(contact.recipient);
   }
   return formatFingerprint(contact.fingerprint);
 }
@@ -1124,7 +1160,55 @@ function extractAgeMessage(text) {
 }
 
 function normalizeArmored(text) {
-  return text.replace(/\r/g, "").trim();
+  if (!text) {
+    return "";
+  }
+  const normalized = String(text)
+    .replace(/\u00a0/g, " ")
+    .replace(/\u200b/g, "")
+    .replace(/\r/g, "");
+  const withoutFences = stripCodeFences(normalized);
+  const lines = withoutFences
+    .split("\n")
+    .map((line) => stripMarkdownPrefixes(line).trim());
+  const cleaned = isLikelyAgePayload(withoutFences)
+    ? lines.filter((line) => line !== "")
+    : lines;
+  return cleaned.join("\n").trim();
+}
+
+function stripCodeFences(text) {
+  return text
+    .split("\n")
+    .filter((line) => !line.trim().startsWith("```"))
+    .join("\n");
+}
+
+function stripMarkdownPrefixes(line) {
+  let current = line;
+  let changed = true;
+  while (changed) {
+    changed = false;
+    const dequoted = current.replace(/^\s*> ?/, "");
+    if (dequoted !== current) {
+      current = dequoted;
+      changed = true;
+    }
+    const delisted = current.replace(/^\s*(?:[-*•]|\d+\.)\s+/, "");
+    if (delisted !== current) {
+      current = delisted;
+      changed = true;
+    }
+  }
+  return current;
+}
+
+function isLikelyAgePayload(text) {
+  return (
+    /BEGIN AGE ENCRYPTED FILE/.test(text) ||
+    /AGE-SECRET-KEY-1/i.test(text) ||
+    /age1[0-9a-z]{10,}/i.test(text)
+  );
 }
 
 function coerceArmored(value) {
@@ -1247,7 +1331,7 @@ function detectMessageMode(text) {
   if (MESSAGE_REGEX.test(text)) {
     return CRYPTO_MODES.PGP;
   }
-  return state.prefs.cryptoMode;
+  return CRYPTO_MODES.PGP;
 }
 
 function normalizeContacts(rawContacts) {
@@ -1285,46 +1369,17 @@ function normalizePageKeys(keys) {
     .filter(Boolean);
 }
 
-function setMode(mode, options = {}) {
-  const nextMode =
-    mode === CRYPTO_MODES.AGE ? CRYPTO_MODES.AGE : CRYPTO_MODES.PGP;
-  state.prefs.cryptoMode = nextMode;
-  document.body.dataset.mode = nextMode;
-  ui.modeButtons.forEach((button) => {
-    button.classList.toggle("active", button.dataset.mode === nextMode);
-  });
-  if (ui.signMessage) {
-    ui.signMessage.disabled = nextMode === CRYPTO_MODES.AGE;
-    if (nextMode === CRYPTO_MODES.AGE) {
-      ui.signMessage.checked = false;
-    }
+function updateSignAvailability() {
+  if (!ui.signMessage) {
+    return;
   }
-  updateModePlaceholders(nextMode);
-  renderRecipients();
-  renderContacts();
-  renderPrivateKeyStatus();
-  renderAgeKeyStatus();
-  refreshPublicKeyDisplay();
-  refreshAgeRecipientDisplay();
-  if (options.persist !== false) {
-    savePrefs();
-  }
-}
-
-function updateModePlaceholders(mode) {
-  if (mode === CRYPTO_MODES.AGE) {
-    ui.contactKeyInput.placeholder = "Paste age recipient (age1...)";
-    ui.decryptInput.placeholder = "Paste age message...";
+  const selected = getSelectedRecipients();
+  const hasAge = selected.some((contact) => contact.type === CRYPTO_MODES.AGE);
+  ui.signMessage.disabled = hasAge;
+  if (hasAge) {
+    ui.signMessage.checked = false;
+    ui.signNote?.classList.remove("hidden");
   } else {
-    ui.contactKeyInput.placeholder = "Paste armored public key...";
-    ui.decryptInput.placeholder = "Paste PGP message...";
+    ui.signNote?.classList.add("hidden");
   }
-}
-
-function getContactsForMode() {
-  return state.contacts.filter((contact) => contact.type === state.prefs.cryptoMode);
-}
-
-function isAgeMode() {
-  return state.prefs.cryptoMode === CRYPTO_MODES.AGE;
 }

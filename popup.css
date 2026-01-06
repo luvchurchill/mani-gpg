@@ -451,10 +451,6 @@ button.danger {
   gap: 6px;
 }
 
-body[data-mode="pgp"] [data-mode="age"]:not(.mode-btn) {
-  display: none;
-}
-
-body[data-mode="age"] [data-mode="pgp"]:not(.mode-btn) {
+.hidden {
   display: none;
 }
