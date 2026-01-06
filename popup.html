@@ -3,15 +3,15 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Manifold PGP DM Helper</title>
+    <title>Manifold PGP + age DM Helper</title>
     <link rel="stylesheet" href="popup.css" />
   </head>
   <body>
     <header class="topbar">
       <div class="brand">
-        <div class="brand-mark">PGP</div>
+        <div class="brand-mark">PGP + age</div>
         <div class="brand-text">
-          <div class="brand-title">Manifold PGP</div>
+          <div class="brand-title">Manifold PGP + age</div>
           <div class="brand-subtitle">DM Helper</div>
         </div>
       </div>
@@ -43,6 +43,14 @@
         <button class="tab-button" data-tab="settings">Settings</button>
       </nav>
 
+      <div class="mode-switch">
+        <div class="mode-label">Mode</div>
+        <div class="mode-buttons" role="group" aria-label="Encryption mode">
+          <button class="mode-btn active" data-mode="pgp">PGP</button>
+          <button class="mode-btn" data-mode="age">age</button>
+        </div>
+      </div>
+
       <section id="tab-encrypt" class="tab-panel active">
         <div class="field">
           <label>Recipients</label>
@@ -53,10 +61,11 @@
           <textarea id="encrypt-input" rows="6" placeholder="Write your message..."></textarea>
         </div>
         <div class="field inline">
-          <label class="checkbox">
+          <label class="checkbox" data-mode="pgp">
             <input type="checkbox" id="sign-message" />
             Sign with my private key
           </label>
+          <div class="muted" data-mode="age">Signing is not supported for age.</div>
         </div>
         <div class="actions">
           <button id="encrypt-btn" class="primary">Encrypt</button>
@@ -74,7 +83,7 @@
       <section id="tab-decrypt" class="tab-panel">
         <div class="field">
           <label for="decrypt-input">Ciphertext</label>
-          <textarea id="decrypt-input" rows="6" placeholder="Paste PGP message..."></textarea>
+          <textarea id="decrypt-input" rows="6" placeholder="Paste PGP or age message..."></textarea>
         </div>
         <div class="actions">
           <button id="decrypt-btn" class="primary">Decrypt</button>
@@ -90,8 +99,8 @@
       </section>
 
       <section id="tab-contacts" class="tab-panel">
-        <div class="card">
-          <div class="card-title">Private Key</div>
+        <div class="card" data-mode="pgp">
+          <div class="card-title">PGP Private Key</div>
           <div id="private-key-status" class="muted">No private key imported.</div>
           <div class="warning-text">
             Private keys are secret. Never share them publicly.
@@ -107,8 +116,8 @@
           </div>
         </div>
 
-        <div class="card">
-          <div class="card-title">Your Public Key (Shareable)</div>
+        <div class="card" data-mode="pgp">
+          <div class="card-title">Your PGP Public Key (Shareable)</div>
           <div class="muted">
             This is the public key. It is safe to share in a post or bio.
           </div>
@@ -118,7 +127,7 @@
           </div>
         </div>
 
-        <div class="card">
+        <div class="card" data-mode="pgp">
           <div class="card-title">Generate Keypair</div>
           <input id="gen-name" type="text" placeholder="Name (shown on key)" />
           <input id="gen-email" type="text" placeholder="Email (optional)" />
@@ -131,13 +140,40 @@
           </div>
         </div>
 
+        <div class="card" data-mode="age">
+          <div class="card-title">age Secret Key</div>
+          <div id="age-private-key-status" class="muted">No age secret key imported.</div>
+          <div class="warning-text">
+            Secret keys are private. Never share them publicly.
+          </div>
+          <textarea id="age-private-key-input" rows="4" placeholder="Paste AGE-SECRET-KEY-1..."></textarea>
+          <div class="actions">
+            <button id="import-age-private-btn" class="primary">Import Secret Key</button>
+            <button id="export-age-private-btn" class="danger">Copy Secret Key</button>
+          </div>
+          <div class="muted">
+            Create one with age-keygen, then paste it here.
+          </div>
+        </div>
+
+        <div class="card" data-mode="age">
+          <div class="card-title">Your age Recipient (Shareable)</div>
+          <div class="muted">
+            Share this recipient string (age1...) so others can encrypt to you.
+          </div>
+          <textarea id="age-recipient-output" rows="3" readonly placeholder="Import a secret key to display your recipient."></textarea>
+          <div class="actions">
+            <button id="copy-age-recipient" class="primary">Copy Recipient</button>
+          </div>
+        </div>
+
         <div class="card">
           <div class="card-title">Add Contact</div>
           <input id="contact-name" type="text" placeholder="Contact name" />
           <textarea id="contact-key-input" rows="5" placeholder="Paste armored public key..."></textarea>
           <div class="actions">
             <button id="import-contact-btn" class="primary">Import Contact</button>
-            <label class="file-btn">
+            <label class="file-btn" data-mode="pgp">
               Upload .asc
               <input id="import-contact-file" type="file" accept=".asc,.pgp,.txt" />
             </label>
@@ -173,14 +209,15 @@
           <div class="card-title">Disclosure</div>
           <p class="muted">
             This tool is convenience encryption for Manifold. Browser extensions
-            are not hardened secure enclaves. Use a dedicated PGP key and avoid
-            persisting your passphrase when possible.
+            are not hardened secure enclaves. Use a dedicated PGP or age key and
+            avoid persisting your passphrase when possible.
           </p>
         </div>
         <div id="settings-status" class="status"></div>
       </section>
     </main>
 
+    <script src="lib/age-0.3.0.min.js"></script>
     <script src="lib/openpgp.min.js"></script>
     <script src="popup.js"></script>
   </body>

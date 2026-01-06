@@ -2,17 +2,22 @@
 
 const MESSAGE_REGEX =
   /-----BEGIN PGP MESSAGE-----[\s\S]*?-----END PGP MESSAGE-----/g;
+const AGE_MESSAGE_REGEX =
+  /-----BEGIN AGE ENCRYPTED FILE-----[\s\S]*?-----END AGE ENCRYPTED FILE-----/g;
 const PUBLIC_KEY_REGEX =
   /-----BEGIN PGP PUBLIC KEY BLOCK-----[\s\S]*?-----END PGP PUBLIC KEY BLOCK-----/g;
+const AGE_RECIPIENT_REGEX = /age1[0-9a-z]{30,}/g;
 
 const STORAGE_KEYS = {
   PRIVATE_KEY: "privateKeyArmored",
+  AGE_PRIVATE_KEY: "agePrivateKey",
   CONTACTS: "contacts",
   PREFS: "prefs"
 };
 
 const DEFAULT_PREFS = {
-  inlineInject: true
+  inlineInject: true,
+  cryptoMode: "pgp"
 };
 
 let scanScheduled = false;
@@ -53,8 +58,15 @@ async function initialize() {
 function setupMessageListener() {
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.type === "scan-public-keys") {
-      const keys = collectArmoredBlocks(PUBLIC_KEY_REGEX);
-      sendResponse({ keys });
+      const pgpKeys = collectArmoredBlocks(PUBLIC_KEY_REGEX).map((value) => ({
+        type: "pgp",
+        value
+      }));
+      const ageKeys = collectArmoredBlocks(AGE_RECIPIENT_REGEX).map((value) => ({
+        type: "age",
+        value
+      }));
+      sendResponse({ keys: [...pgpKeys, ...ageKeys] });
       return true;
     }
     if (message.type === "set-inline-injection") {
@@ -101,10 +113,14 @@ function scanPage() {
     return;
   }
   const text = document.body.innerText || "";
-  const messageBlocks = text.match(MESSAGE_REGEX) || [];
-  const publicKeyBlocks = text.match(PUBLIC_KEY_REGEX) || [];
-  messageBlocks.forEach((block) => injectBlock(block, "message"));
-  publicKeyBlocks.forEach((block) => injectBlock(block, "publicKey"));
+  const pgpMessages = text.match(MESSAGE_REGEX) || [];
+  const ageMessages = text.match(AGE_MESSAGE_REGEX) || [];
+  const pgpKeys = text.match(PUBLIC_KEY_REGEX) || [];
+  const ageRecipients = text.match(AGE_RECIPIENT_REGEX) || [];
+  pgpMessages.forEach((block) => injectBlock(block, "message", "pgp"));
+  ageMessages.forEach((block) => injectBlock(block, "message", "age"));
+  pgpKeys.forEach((block) => injectBlock(block, "publicKey", "pgp"));
+  ageRecipients.forEach((block) => injectBlock(block, "publicKey", "age"));
 }
 
 function findCandidateElements() {
@@ -113,21 +129,21 @@ function findCandidateElements() {
   );
 }
 
-function injectBlock(block, type) {
+function injectBlock(block, type, mode) {
   const anchor = findAnchorForBlock(block);
   if (!anchor) {
     return;
   }
-  const blockId = hashBlock(block);
+  const blockId = hashBlock(`${mode}:${block}`);
   if (anchorHasBlock(anchor, blockId)) {
     return;
   }
   markAnchorBlock(anchor, blockId);
   if (type === "message") {
-    injectMessageTools(anchor, normalizeArmored(block));
+    injectMessageTools(anchor, normalizeArmored(block), mode);
     return;
   }
-  injectPublicKeyTools(anchor, normalizeArmored(block));
+  injectPublicKeyTools(anchor, normalizeArmored(block), mode);
 }
 
 function findAnchorForBlock(block) {
@@ -136,7 +152,12 @@ function findAnchorForBlock(block) {
   let bestLength = Infinity;
   for (const element of candidates) {
     const quickText = element.textContent || "";
-    if (!quickText.includes("PGP")) {
+    const quickLower = quickText.toLowerCase();
+    if (
+      !quickText.includes("PGP") &&
+      !quickText.includes("AGE") &&
+      !quickLower.includes("age1")
+    ) {
       continue;
     }
     const text = element.innerText || element.textContent || "";
@@ -182,7 +203,7 @@ function normalizeArmored(text) {
   return text.replace(/\r/g, "").trim();
 }
 
-function injectMessageTools(anchor, armored) {
+function injectMessageTools(anchor, armored, mode) {
   const panel = document.createElement("div");
   panel.className = "mani-gpg-panel";
   const actions = document.createElement("div");
@@ -197,10 +218,23 @@ function injectMessageTools(anchor, armored) {
   error.className = "mani-gpg-error";
   decryptBtn.addEventListener("click", async () => {
     clearInlineStatus(error, output);
-    if (!ensureOpenPgp(error)) {
-      return;
-    }
     try {
+      if (mode === "age") {
+        if (!ensureAge(error)) {
+          return;
+        }
+        const identity = await getAgePrivateKey();
+        const decoded = window.age.armor.decode(armored);
+        const decrypter = new window.age.Decrypter();
+        decrypter.addIdentity(identity);
+        const result = await decrypter.decrypt(decoded, "text");
+        output.textContent = result;
+        output.style.display = "block";
+        return;
+      }
+      if (!ensureOpenPgp(error)) {
+        return;
+      }
       const decryptedKey = await getDecryptedPrivateKey();
       const message = await window.openpgp.readMessage({
         armoredMessage: armored
@@ -212,7 +246,7 @@ function injectMessageTools(anchor, armored) {
       output.textContent = result.data;
       output.style.display = "block";
     } catch (err) {
-      error.textContent = normalizeError(err);
+      error.textContent = normalizeError(err, mode);
     }
   });
   actions.appendChild(decryptBtn);
@@ -222,28 +256,58 @@ function injectMessageTools(anchor, armored) {
   anchor.insertAdjacentElement("afterend", panel);
 }
 
-function injectPublicKeyTools(anchor, armored) {
+function injectPublicKeyTools(anchor, armored, mode) {
   const panel = document.createElement("div");
   panel.className = "mani-gpg-panel";
   const actions = document.createElement("div");
   actions.className = "mani-gpg-actions";
   const importBtn = document.createElement("button");
   importBtn.className = "mani-gpg-btn";
-  importBtn.textContent = "Import Public Key";
+  importBtn.textContent =
+    mode === "age" ? "Import age recipient" : "Import Public Key";
   const error = document.createElement("div");
   error.className = "mani-gpg-error";
   importBtn.addEventListener("click", async () => {
     clearInlineStatus(error, null);
-    if (!ensureOpenPgp(error)) {
-      return;
-    }
     const name =
       window.prompt("Name this contact:", "Imported from Manifold") ||
       "Imported from Manifold";
     try {
+      const contactData = await storageGet(STORAGE_KEYS.CONTACTS);
+      const normalized = normalizeContacts(contactData.contacts || []);
+      const contacts = normalized.contacts;
+      if (normalized.changed) {
+        await storageSet({ [STORAGE_KEYS.CONTACTS]: contacts });
+      }
+      if (mode === "age") {
+        const recipient = extractAgeRecipient(armored);
+        if (!recipient) {
+          error.textContent = "That doesn't look like an age recipient.";
+          return;
+        }
+        if (
+          contacts.some(
+            (item) => item.type === "age" && item.recipient === recipient
+          )
+        ) {
+          error.textContent = "That recipient is already imported.";
+          return;
+        }
+        contacts.push({
+          id: crypto.randomUUID(),
+          name,
+          type: "age",
+          recipient
+        });
+        await storageSet({ [STORAGE_KEYS.CONTACTS]: contacts });
+        error.textContent = "Contact imported.";
+        return;
+      }
+      if (!ensureOpenPgp(error)) {
+        return;
+      }
       const key = await window.openpgp.readKey({ armoredKey: armored });
       const fingerprint = key.getFingerprint();
-      const { contacts = [] } = await storageGet(STORAGE_KEYS.CONTACTS);
       if (contacts.some((item) => item.fingerprint === fingerprint)) {
         error.textContent = "That key is already imported.";
         return;
@@ -251,13 +315,14 @@ function injectPublicKeyTools(anchor, armored) {
       contacts.push({
         id: crypto.randomUUID(),
         name,
+        type: "pgp",
         fingerprint,
         armored
       });
       await storageSet({ [STORAGE_KEYS.CONTACTS]: contacts });
       error.textContent = "Contact imported.";
     } catch (err) {
-      error.textContent = normalizeError(err);
+      error.textContent = normalizeError(err, mode);
     }
   });
   actions.appendChild(importBtn);
@@ -326,6 +391,15 @@ async function getDecryptedPrivateKey() {
   return window.openpgp.decryptKey({ privateKey, passphrase });
 }
 
+async function getAgePrivateKey() {
+  const data = await storageGet(STORAGE_KEYS.AGE_PRIVATE_KEY);
+  const secret = data[STORAGE_KEYS.AGE_PRIVATE_KEY];
+  if (!secret) {
+    throw new Error("No age secret key imported.");
+  }
+  return secret.trim();
+}
+
 function ensureOpenPgp(errorEl) {
   if (!window.openpgp || window.openpgp._missing) {
     if (errorEl) {
@@ -337,11 +411,37 @@ function ensureOpenPgp(errorEl) {
   return true;
 }
 
-function normalizeError(err) {
+function ensureAge(errorEl) {
+  if (!window.age) {
+    if (errorEl) {
+      errorEl.textContent =
+        "age library missing. Replace lib/age-0.3.0.min.js.";
+    }
+    return false;
+  }
+  return true;
+}
+
+function normalizeError(err, mode = "pgp") {
   if (!err) {
     return "Unknown error.";
   }
   const message = err.message || String(err);
+  if (mode === "age") {
+    if (message.includes("No age secret key imported")) {
+      return "No age secret key imported.";
+    }
+    if (message.toLowerCase().includes("identity")) {
+      return "Message not addressed to your age key.";
+    }
+    if (message.toLowerCase().includes("armor")) {
+      return "Malformed age armored text.";
+    }
+    if (message.toLowerCase().includes("invalid")) {
+      return "Malformed age message.";
+    }
+    return message;
+  }
   if (message.includes("No private key imported")) {
     return "No private key imported.";
   }
@@ -365,6 +465,32 @@ function clearInlineStatus(errorEl, outputEl) {
     outputEl.textContent = "";
     outputEl.style.display = "none";
   }
+}
+
+function extractAgeRecipient(text) {
+  const match = text.match(AGE_RECIPIENT_REGEX);
+  if (!match) {
+    return "";
+  }
+  return match[0];
+}
+
+function normalizeContacts(rawContacts) {
+  let changed = false;
+  const contacts = (rawContacts || [])
+    .map((contact) => {
+      if (!contact) {
+        changed = true;
+        return null;
+      }
+      if (!contact.type) {
+        changed = true;
+        return { ...contact, type: "pgp" };
+      }
+      return contact;
+    })
+    .filter(Boolean);
+  return { contacts, changed };
 }
 
 function setupComposerHelpers() {
@@ -394,15 +520,26 @@ function setupComposerHelpers() {
 }
 
 async function openComposerModal(targetInput) {
-  if (!ensureOpenPgp()) {
+  const data = await storageGet([STORAGE_KEYS.CONTACTS, STORAGE_KEYS.PREFS]);
+  const prefs = { ...DEFAULT_PREFS, ...(data[STORAGE_KEYS.PREFS] || {}) };
+  const mode = prefs.cryptoMode === "age" ? "age" : "pgp";
+  if (mode === "age") {
+    if (!ensureAge()) {
+      return;
+    }
+  } else if (!ensureOpenPgp()) {
     return;
   }
-  const { contacts = [] } = await storageGet(STORAGE_KEYS.CONTACTS);
+  const normalized = normalizeContacts(data[STORAGE_KEYS.CONTACTS] || []);
+  if (normalized.changed) {
+    await storageSet({ [STORAGE_KEYS.CONTACTS]: normalized.contacts });
+  }
+  const contacts = normalized.contacts.filter((contact) => contact.type === mode);
   const overlay = document.createElement("div");
   overlay.className = "mani-gpg-overlay";
   const modal = document.createElement("div");
   modal.className = "mani-gpg-modal";
-  modal.innerHTML = "<strong>Encrypt reply</strong>";
+  modal.innerHTML = `<strong>Encrypt reply (${mode})</strong>`;
 
   const select = document.createElement("select");
   if (!contacts.length) {
@@ -414,9 +551,10 @@ async function openComposerModal(targetInput) {
     contacts.forEach((contact) => {
       const option = document.createElement("option");
       option.value = contact.id;
-      option.textContent = `${contact.name} (${formatFingerprint(
-        contact.fingerprint
-      )})`;
+      option.textContent =
+        mode === "age"
+          ? `${contact.name} (${formatAgeRecipient(contact.recipient)})`
+          : `${contact.name} (${formatFingerprint(contact.fingerprint)})`;
       select.appendChild(option);
     });
   }
@@ -463,16 +601,24 @@ async function openComposerModal(targetInput) {
     }
     try {
       const contact = contacts.find((c) => c.id === select.value);
-      const key = await window.openpgp.readKey({
-        armoredKey: contact.armored
-      });
-      const message = await window.openpgp.createMessage({ text: plaintext });
-      const encrypted = await window.openpgp.encrypt({
-        message,
-        encryptionKeys: key,
-        format: "armored"
-      });
-      const armored = coerceArmored(encrypted);
+      let armored;
+      if (mode === "age") {
+        const encrypter = new window.age.Encrypter();
+        encrypter.addRecipient(contact.recipient);
+        const ciphertext = await encrypter.encrypt(plaintext);
+        armored = window.age.armor.encode(ciphertext);
+      } else {
+        const key = await window.openpgp.readKey({
+          armoredKey: contact.armored
+        });
+        const message = await window.openpgp.createMessage({ text: plaintext });
+        const encrypted = await window.openpgp.encrypt({
+          message,
+          encryptionKeys: key,
+          format: "armored"
+        });
+        armored = coerceArmored(encrypted);
+      }
       const inserted = insertCiphertext(targetInput, armored);
       if (inserted) {
         overlay.remove();
@@ -551,6 +697,16 @@ function formatFingerprint(fingerprint) {
     return "";
   }
   return fingerprint.match(/.{1,4}/g).join(" ");
+}
+
+function formatAgeRecipient(recipient) {
+  if (!recipient) {
+    return "";
+  }
+  if (recipient.length <= 16) {
+    return recipient;
+  }
+  return `${recipient.slice(0, 8)}...${recipient.slice(-6)}`;
 }
 
 function coerceArmored(value) {

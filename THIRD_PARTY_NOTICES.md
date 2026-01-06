@@ -10,3 +10,12 @@ This project bundles the following third-party software:
 
 The OpenPGP.js license text is available from the project itself and in the
 header of the bundled file.
+
+## age-encryption (typage)
+
+- Location: `lib/age-0.3.0.min.js`
+- License: BSD 3-Clause
+- Copyright: See the header of `lib/age-0.3.0.min.js`
+
+The age-encryption license text is available from the project itself and in the
+header of the bundled file.

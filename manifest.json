@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
-  "name": "Manifold PGP DM Helper",
+  "name": "Manifold PGP + age DM Helper",
   "version": "0.1.0",
-  "description": "Copy/paste PGP-style messaging for Manifold Markets (domain-restricted).",
+  "description": "Copy/paste PGP + age messaging for Manifold Markets (domain-restricted).",
   "action": {
-    "default_title": "Manifold PGP DM Helper",
+    "default_title": "Manifold PGP + age DM Helper",
     "default_popup": "popup.html"
   },
   "permissions": ["storage", "activeTab", "clipboardWrite"],
@@ -12,7 +12,7 @@
   "content_scripts": [
     {
       "matches": ["https://manifold.markets/*", "https://www.manifold.markets/*"],
-      "js": ["lib/openpgp.min.js", "content.js"],
+      "js": ["lib/age-0.3.0.min.js", "lib/openpgp.min.js", "content.js"],
       "css": ["content.css"]
     }
   ]

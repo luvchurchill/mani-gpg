@@ -1,4 +1,4 @@
-# Manifold PGP DM Helper
+# Manifold PGP + age DM Helper
 
 Lightweight Chrome extension for copy/paste PGP-style messaging on
 `manifold.markets`, built for "DM-grade" privacy when direct messages
@@ -24,7 +24,8 @@ The repository ships with `lib/openpgp.min.js` already included.
 
 ## How to use
 
-1) Generate a keypair or import your existing private key.
+1) Generate a PGP keypair or import your existing private key, or import an age
+   secret key if you prefer age.
 2) Copy your public key and share it in a Manifold post or bio.
 3) Import contacts by pasting their public keys or scanning a page.
 4) Encrypt messages in the popup, or use the inline "Encrypt reply" helper.
@@ -35,18 +36,20 @@ or sign messages unless you choose "Remember passphrase while popup stays open."
 
 ## How it works
 
-- The popup handles key management, encryption, decryption, and contacts.
-- A content script scans Manifold pages for PGP blocks and injects "Decrypt"
-  and "Import Public Key" actions near them.
+- The popup handles key management, encryption, decryption, and contacts for
+  both PGP and age.
+- A content script scans Manifold pages for PGP blocks and age recipients, then
+  injects "Decrypt" and "Import Public Key" actions near them.
 - Keys and contacts are stored only in `chrome.storage.local`.
 
 ## Security notes
 
-- Use a dedicated PGP key for Manifold.
+- Use a dedicated PGP or age key for Manifold.
 - Do not share your private key.
 - This extension runs in a browser context and is not a secure enclave.
 
 ## Third-party
 
-This project bundles OpenPGP.js in `lib/openpgp.min.js`. OpenPGP.js is LGPL
-licensed. See the header in that file for license details.
+This project bundles OpenPGP.js in `lib/openpgp.min.js` and age-encryption in
+`lib/age-0.3.0.min.js`. OpenPGP.js is LGPL licensed; age-encryption is BSD
+licensed. See the headers in those files for license details.

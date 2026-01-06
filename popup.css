@@ -188,6 +188,53 @@ main {
   margin-bottom: 12px;
 }
 
+.mode-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+
+.mode-label {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.mode-buttons {
+  display: inline-flex;
+  gap: 6px;
+  background: var(--bg-accent);
+  padding: 4px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+}
+
+.mode-btn {
+  border: none;
+  border-radius: 999px;
+  padding: 6px 10px;
+  font-size: 11px;
+  background: transparent;
+  cursor: pointer;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.mode-btn.active {
+  background: var(--accent);
+  color: white;
+}
+
+.mode-btn:focus-visible {
+  outline: 2px solid rgba(31, 111, 100, 0.3);
+  outline-offset: 2px;
+}
+
 .tab-button {
   border: 1px solid var(--border);
   background: var(--bg-card);
@@ -234,6 +281,7 @@ main {
 .field.inline {
   flex-direction: row;
   align-items: center;
+  gap: 8px;
 }
 
 label {
@@ -401,4 +449,12 @@ button.danger {
 .page-key-actions {
   display: flex;
   gap: 6px;
+}
+
+body[data-mode="pgp"] [data-mode="age"]:not(.mode-btn) {
+  display: none;
+}
+
+body[data-mode="age"] [data-mode="pgp"]:not(.mode-btn) {
+  display: none;
 }
