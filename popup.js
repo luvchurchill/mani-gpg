@@ -249,7 +249,8 @@ function renderRecipients() {
     const meta = document.createElement("div");
     meta.className = "contact-meta";
     const name = document.createElement("div");
-    name.textContent = contact.name || "Unnamed contact";
+    const nameText = (contact.name || "").trim() || "Unnamed contact";
+    name.textContent = nameText;
     const fingerprint = document.createElement("div");
     fingerprint.className = "muted";
     fingerprint.textContent = formatContactMeta(contact);
@@ -276,7 +277,8 @@ function renderContacts() {
     const meta = document.createElement("div");
     meta.className = "contact-meta";
     const name = document.createElement("div");
-    name.textContent = contact.name || "Unnamed contact";
+    const nameText = (contact.name || "").trim() || "Unnamed contact";
+    name.textContent = nameText;
     const fingerprint = document.createElement("div");
     fingerprint.className = "muted";
     fingerprint.textContent = formatContactMeta(contact);

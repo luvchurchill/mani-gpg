@@ -377,7 +377,8 @@ button.danger {
 .contact-item {
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-start;
+  gap: 12px;
   padding: 8px;
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -388,11 +389,18 @@ button.danger {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  flex: 1;
+  min-width: 0;
 }
 
 .contact-actions {
   display: flex;
   gap: 6px;
+  flex-shrink: 0;
+}
+
+.contact-meta .muted {
+  word-break: break-word;
 }
 
 .checkbox {
