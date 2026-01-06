@@ -7,10 +7,17 @@ const PUBLIC_KEY_REGEX =
 
 const STORAGE_KEYS = {
   PRIVATE_KEY: "privateKeyArmored",
-  CONTACTS: "contacts"
+  CONTACTS: "contacts",
+  PREFS: "prefs"
+};
+
+const DEFAULT_PREFS = {
+  inlineInject: true
 };
 
 let scanScheduled = false;
+let inlineInjectionEnabled = true;
+let injectionObserver = null;
 const chromeCall = (fn, ...args) =>
   new Promise((resolve, reject) => {
     fn(...args, (result) => {
@@ -33,11 +40,14 @@ if (document.readyState === "loading") {
   initialize();
 }
 
-function initialize() {
-  scanPage();
-  observeMutations();
+async function initialize() {
+  await loadPrefs();
   setupMessageListener();
-  setupComposerHelpers();
+  if (inlineInjectionEnabled) {
+    scanPage();
+    observeMutations();
+    setupComposerHelpers();
+  }
 }
 
 function setupMessageListener() {
@@ -47,26 +57,49 @@ function setupMessageListener() {
       sendResponse({ keys });
       return true;
     }
+    if (message.type === "set-inline-injection") {
+      setInlineInjection(!!message.enabled);
+      sendResponse({ ok: true });
+      return true;
+    }
     return false;
+  });
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName !== "local") {
+      return;
+    }
+    if (changes[STORAGE_KEYS.PREFS]) {
+      const prefs = changes[STORAGE_KEYS.PREFS].newValue || {};
+      setInlineInjection(prefs.inlineInject !== false);
+    }
   });
 }
 
 function observeMutations() {
-  const observer = new MutationObserver(() => {
+  if (injectionObserver) {
+    return;
+  }
+  injectionObserver = new MutationObserver(() => {
     if (scanScheduled) {
       return;
     }
     scanScheduled = true;
     setTimeout(() => {
       scanScheduled = false;
+      if (!inlineInjectionEnabled) {
+        return;
+      }
       scanPage();
       setupComposerHelpers();
     }, 400);
   });
-  observer.observe(document.body, { childList: true, subtree: true });
+  injectionObserver.observe(document.body, { childList: true, subtree: true });
 }
 
 function scanPage() {
+  if (!inlineInjectionEnabled) {
+    return;
+  }
   const text = document.body.innerText || "";
   const messageBlocks = text.match(MESSAGE_REGEX) || [];
   const publicKeyBlocks = text.match(PUBLIC_KEY_REGEX) || [];
@@ -238,6 +271,42 @@ function collectArmoredBlocks(regex) {
   return text.match(regex) || [];
 }
 
+async function loadPrefs() {
+  const data = await storageGet(STORAGE_KEYS.PREFS);
+  const prefs = { ...DEFAULT_PREFS, ...(data[STORAGE_KEYS.PREFS] || {}) };
+  inlineInjectionEnabled = prefs.inlineInject !== false;
+}
+
+function setInlineInjection(enabled) {
+  if (inlineInjectionEnabled === enabled) {
+    return;
+  }
+  inlineInjectionEnabled = enabled;
+  if (inlineInjectionEnabled) {
+    scanPage();
+    observeMutations();
+    setupComposerHelpers();
+  } else {
+    if (injectionObserver) {
+      injectionObserver.disconnect();
+      injectionObserver = null;
+    }
+    removeInjectedUi();
+  }
+}
+
+function removeInjectedUi() {
+  document
+    .querySelectorAll(".mani-gpg-panel, .mani-gpg-composer, .mani-gpg-overlay")
+    .forEach((node) => node.remove());
+  document
+    .querySelectorAll("[data-mani-gpg-blocks]")
+    .forEach((node) => node.removeAttribute("data-mani-gpg-blocks"));
+  document
+    .querySelectorAll("[data-mani-gpg-composer]")
+    .forEach((node) => node.removeAttribute("data-mani-gpg-composer"));
+}
+
 async function getDecryptedPrivateKey() {
   const data = await storageGet(STORAGE_KEYS.PRIVATE_KEY);
   const armored = data[STORAGE_KEYS.PRIVATE_KEY];
@@ -299,6 +368,9 @@ function clearInlineStatus(errorEl, outputEl) {
 }
 
 function setupComposerHelpers() {
+  if (!inlineInjectionEnabled) {
+    return;
+  }
   const inputs = Array.from(
     document.querySelectorAll("textarea, [contenteditable='true']")
   );
@@ -314,7 +386,7 @@ function setupComposerHelpers() {
     helper.className = "mani-gpg-composer";
     const button = document.createElement("button");
     button.className = "mani-gpg-btn";
-    button.textContent = "Encrypt reply";
+    button.textContent = "Encrypted reply";
     button.addEventListener("click", () => openComposerModal(input));
     helper.appendChild(button);
     input.insertAdjacentElement("afterend", helper);

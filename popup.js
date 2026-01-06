@@ -11,7 +11,8 @@ const MESSAGE_REGEX =
   /-----BEGIN PGP MESSAGE-----[\s\S]*?-----END PGP MESSAGE-----/;
 
 const DEFAULT_PREFS = {
-  rememberPassphrase: false
+  rememberPassphrase: false,
+  inlineInject: true
 };
 
 const state = {
@@ -96,6 +97,7 @@ function cacheUi() {
   ui.rememberPassphrase = document.getElementById("remember-passphrase");
   ui.clearPassphrase = document.getElementById("clear-passphrase");
   ui.settingsStatus = document.getElementById("settings-status");
+  ui.inlineInjectToggle = document.getElementById("inline-inject-toggle");
 }
 
 function bindUi() {
@@ -120,6 +122,7 @@ function bindUi() {
   ui.scanPageKeys.addEventListener("click", onScanPageKeys);
   ui.exportContacts.addEventListener("click", onExportContacts);
   ui.rememberPassphrase.addEventListener("change", onRememberPassphraseChange);
+  ui.inlineInjectToggle.addEventListener("change", onInlineInjectChange);
   ui.clearPassphrase.addEventListener("click", () => {
     state.cachedPassphrase = null;
     setStatus(ui.settingsStatus, "Cached passphrase cleared.", "success");
@@ -154,6 +157,7 @@ async function loadState() {
   state.contacts = data[STORAGE_KEYS.CONTACTS] || [];
   state.prefs = { ...DEFAULT_PREFS, ...(data[STORAGE_KEYS.PREFS] || {}) };
   ui.rememberPassphrase.checked = !!state.prefs.rememberPassphrase;
+  ui.inlineInjectToggle.checked = state.prefs.inlineInject !== false;
 }
 
 async function savePrefs() {
@@ -717,6 +721,23 @@ function onRememberPassphraseChange(event) {
     state.cachedPassphrase = null;
   }
   savePrefs();
+}
+
+async function onInlineInjectChange(event) {
+  state.prefs.inlineInject = event.target.checked;
+  await savePrefs();
+  try {
+    const tabs = await tabsQuery({ active: true, currentWindow: true });
+    const activeTab = tabs[0];
+    if (activeTab && activeTab.id) {
+      await tabsSendMessage(activeTab.id, {
+        type: "set-inline-injection",
+        enabled: state.prefs.inlineInject
+      });
+    }
+  } catch (err) {
+    // Ignore if no active tab/content script.
+  }
 }
 
 async function onEditContact(contactId) {
