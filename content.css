@@ -1,12 +1,52 @@
+.mani-gpg-panel,
+.mani-gpg-modal,
+.mani-gpg-composer {
+  --gpg-ink: #1b2a27;
+  --gpg-muted: #4a615c;
+  --gpg-border: #c9d9d3;
+  --gpg-accent: #2f8f84;
+  --gpg-accent-hover: #277f75;
+  --gpg-accent-border: #1f6f65;
+  --gpg-accent-ink: #f7fffd;
+  --gpg-accent-shadow: rgba(47, 143, 132, 0.3);
+  --gpg-output-bg: #ffffff;
+  --gpg-output-ink: #1b2a27;
+  --gpg-output-border: #c9d9d3;
+  --gpg-error: #b5452c;
+  color: var(--gpg-ink);
+}
+
+@media (prefers-color-scheme: dark) {
+  .mani-gpg-panel,
+  .mani-gpg-modal,
+  .mani-gpg-composer {
+    --gpg-ink: #e4f3f0;
+    --gpg-muted: #9fb9b3;
+    --gpg-border: #2b3c39;
+    --gpg-accent: #3fc0b4;
+    --gpg-accent-hover: #35b1a6;
+    --gpg-accent-border: #2c9a91;
+    --gpg-accent-ink: #071412;
+    --gpg-accent-shadow: rgba(63, 192, 180, 0.35);
+    --gpg-output-bg: #101816;
+    --gpg-output-ink: #e4f3f0;
+    --gpg-output-border: #243330;
+    --gpg-error: #f08b73;
+  }
+}
+
 .mani-gpg-panel {
   margin-top: 8px;
-  padding: 8px 10px;
-  border: 1px solid #cdd7d1;
-  border-radius: 8px;
-  background: #f4fbf7;
-  color: #1d1b16;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--gpg-ink);
   font-family: "Trebuchet MS", "Segoe UI", sans-serif;
   font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
 }
 
 .mani-gpg-actions {
@@ -16,28 +56,73 @@
 }
 
 .mani-gpg-btn {
-  border: 1px solid #9db9ad;
-  background: #e2f1ea;
-  color: #234d45;
-  padding: 4px 8px;
-  border-radius: 6px;
+  border: 1px solid var(--gpg-accent-border);
+  background: var(--gpg-accent);
+  color: var(--gpg-accent-ink);
+  padding: 6px 12px;
+  border-radius: 999px;
   cursor: pointer;
   font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, background 0.15s ease,
+    border-color 0.15s ease;
+  box-shadow: 0 2px 6px var(--gpg-accent-shadow);
+}
+
+button.mani-gpg-btn {
+  appearance: none;
+  -webkit-appearance: none;
+  background: var(--gpg-accent) !important;
+  border: 1px solid var(--gpg-accent-border) !important;
+  color: var(--gpg-accent-ink) !important;
+  border-radius: 999px !important;
+  padding: 6px 12px !important;
+  box-shadow: 0 2px 6px var(--gpg-accent-shadow) !important;
+}
+
+.mani-gpg-composer .mani-gpg-btn {
+  background: var(--gpg-accent) !important;
+  border: 1px solid var(--gpg-accent-border) !important;
+  color: var(--gpg-accent-ink) !important;
+  box-shadow: 0 2px 6px var(--gpg-accent-shadow) !important;
+}
+
+.mani-gpg-btn:hover {
+  background: var(--gpg-accent-hover);
+  border-color: var(--gpg-accent-hover);
+  transform: translateY(-1px);
+}
+
+button.mani-gpg-btn:hover {
+  background: var(--gpg-accent-hover) !important;
+  border-color: var(--gpg-accent-hover) !important;
+}
+
+.mani-gpg-btn:active {
+  transform: translateY(0);
+  box-shadow: 0 1px 3px var(--gpg-accent-shadow);
+}
+
+.mani-gpg-btn:focus-visible {
+  outline: 2px solid var(--gpg-accent-shadow);
+  outline-offset: 2px;
 }
 
 .mani-gpg-error {
-  color: #b5452c;
+  color: var(--gpg-error);
   margin-top: 6px;
 }
 
 .mani-gpg-output {
   margin-top: 8px;
   white-space: pre-wrap;
-  background: #ffffff;
-  color: #1d1b16;
-  border: 1px solid #cdd7d1;
+  background: var(--gpg-output-bg);
+  color: var(--gpg-output-ink);
+  border: 1px solid var(--gpg-output-border);
   padding: 8px;
   border-radius: 8px;
+  max-width: 100%;
 }
 
 .mani-gpg-composer {
@@ -55,13 +140,14 @@
 }
 
 .mani-gpg-modal {
-  background: #ffffff;
+  background: var(--gpg-output-bg);
   border-radius: 12px;
   padding: 14px;
   width: 320px;
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.18);
-  color: #1d1b16;
+  color: var(--gpg-ink);
   font-size: 12px;
+  border: 1px solid var(--gpg-border);
 }
 
 .mani-gpg-modal textarea,
@@ -69,14 +155,14 @@
   width: 100%;
   margin-top: 6px;
   margin-bottom: 8px;
-  border: 1px solid #cdd7d1;
+  border: 1px solid var(--gpg-border);
   border-radius: 8px;
   padding: 6px;
   font-size: 12px;
-  color: #1d1b16;
-  background: #ffffff;
+  color: var(--gpg-ink);
+  background: var(--gpg-output-bg);
 }
 
 .mani-gpg-modal textarea::placeholder {
-  color: #6d6a63;
+  color: var(--gpg-muted);
 }
